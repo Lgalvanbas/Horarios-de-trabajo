@@ -1,0 +1,511 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Control de Horarios Pro</title>
+    <link rel="stylesheet" href="styles.css">
+    <link rel="manifest" href="manifest.json">
+    <meta name="theme-color" content="#2563eb">
+</head>
+<body>
+    <div class="app-container">
+        <header>
+            <h1>⏱️ Control de Horarios</h1>
+            <p id="live-clock"></p>
+        </header>
+
+        <!-- FICHAJE RÁPIDO -->
+        <section class="card quick-actions">
+            <h2>Fichaje Rápido</h2>
+            <div class="btn-group">
+                <button id="btn-entrada" class="btn btn-entrada">📥 Marcar Entrada</button>
+                <button id="btn-salida" class="btn btn-salida">📤 Marcar Salida</button>
+            </div>
+            <p id="fichaje-status" class="status-text"></p>
+        </section>
+
+        <!-- PANEL DE BALANCE -->
+        <section class="card balance-panel">
+            <h2>Balance de Horas</h2>
+            <div class="metrics-grid">
+                <div class="metric-box">
+                    <h3>Hoy</h3>
+                    <p id="horas-hoy">00:00</p>
+                    <span id="diff-hoy" class="badge">--</span>
+                </div>
+                <div class="metric-box">
+                    <h3>Semana Actual</h3>
+                    <p id="horas-semana">00:00</p>
+                    <span id="diff-semana" class="badge">--</span>
+                </div>
+                <div class="metric-box">
+                    <h3>Mes Seleccionado</h3>
+                    <p id="horas-mes">00:00</p>
+                    <span id="diff-mes" class="badge">--</span>
+                </div>
+            </div>
+            <div class="manual-adjustment">
+                <label>Bolsa Horas Histórica (Minutos +/-):</label>
+                <input type="number" id="bolsa-horas" value="0">
+                <button id="btn-guardar-bolsa" class="btn btn-sm">Actualizar</button>
+            </div>
+        </section>
+
+        <!-- CONFIGURACIÓN DE HORARIOS HABITUALES -->
+        <section class="card config-section">
+            <h2>Configuración de Horarios Habituales (Horas por Día)</h2>
+            <div class="days-config-grid" id="days-config-container">
+                <!-- Se genera dinámicamente por JS -->
+            </div>
+            <button id="btn-guardar-config" class="btn btn-primary">Guardar Horario Habitual</button>
+        </section>
+
+        <!-- GESTIÓN DE LICENCIAS -->
+        <section class="card licencias-section">
+            <h2>Gestión de Licencias</h2>
+            <div class="licencias-config">
+                <div>
+                    <label>Tope Anual Imprevistos (Días):</label>
+                    <input type="number" id="tope-imprevistos" value="5">
+                </div>
+                <div>
+                    <label>Pozo Inicial Vacaciones (Días):</label>
+                    <input type="number" id="pozo-vacaciones" value="14">
+                </div>
+                <button id="btn-guardar-topes" class="btn btn-sm">Guardar Topes</button>
+            </div>
+            <div class="counters-display">
+                <p>Disponibles -> Imprevistos Año: <b id="disp-imprevistos">0</b> | Vacaciones: <b id="disp-vacaciones">0</b></p>
+            </div>
+        </section>
+
+        <!-- CORRECCIÓN Y CARGA MANUAL / LICENCIAS -->
+        <section class="card manual-entry">
+            <h2>Carga Manual de Jornada o Licencia</h2>
+            <form id="form-manual">
+                <div class="form-group">
+                    <label for="manual-fecha">Fecha:</label>
+                    <input type="date" id="manual-fecha" required>
+                </div>
+                <div class="form-group">
+                    <label for="tipo-registro">Tipo de Registro:</label>
+                    <select id="tipo-registro">
+                        <option value="trabajo">Jornada Laboral (Fichaje)</option>
+                        <option value="Imprevisto">Licencia: Imprevisto</option>
+                        <option value="Vacaciones">Licencia: Vacaciones</option>
+                        <option value="Enfermedad">Licencia: Enfermedad</option>
+                        <option value="Feriado">Licencia: Feriado</option>
+                    </select>
+                </div>
+                <div id="wrapper-horas-manual" class="form-row">
+                    <div class="form-group">
+                        <label for="manual-entrada">Hora Entrada:</label>
+                        <input type="time" id="manual-entrada">
+                    </div>
+                    <div class="form-group">
+                        <label for="manual-salida">Hora Salida:</label>
+                        <input type="time" id="manual-salida">
+                    </div>
+                </div>
+                <button type="submit" class="btn btn-primary">Guardar Registro</button>
+            </form>
+        </section>
+
+        <!-- HISTORIAL Y FILTROS -->
+        <section class="card history-section">
+            <div class="history-header">
+                <h2>Historial de Registros</h2>
+                <div class="filters">
+                    <select id="filtro-mes"></select>
+                    <button id="btn-exportar" class="btn btn-success">📥 Exportar CSV</button>
+                </div>
+            </div>
+            <div class="table-wrapper">
+                <table>
+                    <thead>
+                        <thead>
+                            <tr>
+                                <th>Fecha</th>
+                                <th>Tipo/Detalle</th>
+                                <th>Entrada</th>
+                                <th>Salida</th>
+                                <th>Efectivo</th>
+                                <th>Habitual</th>
+                                <th>Acción</th>
+                            </tr>
+                        </thead>
+                    </thead>
+                    <tbody id="tabla-historial">
+                        <!-- Carga dinámica -->
+                    </tbody>
+                </table>
+            </div>
+        </section>
+    </div>
+
+    <script>
+        // Registrar Service Worker para soporte PWA
+        if ('serviceWorker' in navigator) {
+            window.addEventListener('load', () => {
+                navigator.serviceWorker.register('sw.js').catch(err => console.log(err));
+            });
+        }
+
+        // --- LÓGICA DE LA APLICACIÓN ---
+        const DÍAS_TEXTO = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
+        
+        // Estado Global sincronizado con LocalStorage
+        let estado = {
+            fichajes: JSON.parse(localStorage.getItem('fichajes')) || {},
+            horariosHabituales: JSON.parse(localStorage.getItem('horariosHabituales')) || [0, 540, 540, 540, 540, 540, 0], // En minutos (L-J 9h, V 9h base inicial)
+            bolsaMinutos: parseInt(localStorage.getItem('bolsaMinutos')) || 0,
+            topeImprevistosAnual: parseInt(localStorage.getItem('topeImprevistosAnual')) || 5,
+            pozoVacacionesInicial: parseInt(localStorage.getItem('pozoVacacionesInicial')) || 14
+        };
+
+        function guardarEstado() {
+            localStorage.setItem('fichajes', JSON.stringify(estado.fichajes));
+            localStorage.setItem('horariosHabituales', JSON.stringify(estado.horariosHabituales));
+            localStorage.setItem('bolsaMinutos', estado.bolsaMinutos);
+            localStorage.setItem('topeImprevistosAnual', estado.topeImprevistosAnual);
+            localStorage.setItem('pozoVacacionesInicial', estado.pozoVacacionesInicial);
+            render();
+        }
+
+        // Reloj en vivo
+        setInterval(() => {
+            const ahora = new Date();
+            document.getElementById('live-clock').innerText = ahora.toLocaleDateString() + ' - ' + ahora.toLocaleTimeString();
+        }, 1000);
+
+        // Inicialización de selectores y inputs dinámicos
+        function init() {
+            // Render de configuración de días habituales
+            const container = document.getElementById('days-config-container');
+            container.innerHTML = '';
+            DÍAS_TEXTO.forEach((dia, index) => {
+                const hsActuales = Math.floor(estado.horariosHabituales[index] / 60);
+                container.innerHTML += `
+                    <div class="day-input">
+                        <label>${dia}</label>
+                        <input type="number" min="0" max="24" value="${hsActuales}" data-index="${index}"> hs
+                    </div>
+                `;
+            });
+
+            // Setear inputs de licencias estáticas
+            document.getElementById('tope-imprevistos').value = estado.topeImprevistosAnual;
+            document.getElementById('pozo-vacaciones').value = estado.pozoVacacionesInicial;
+            document.getElementById('bolsa-horas').value = estado.bolsaMinutos;
+
+            // Rellenar filtro de meses (últimos 6 meses y mes corriente)
+            const filtroMes = document.getElementById('filtro-mes');
+            filtroMes.innerHTML = '';
+            const hoy = new Date();
+            for(let i = 0; i < 12; i++) {
+                const d = new Date(hoy.getFullYear(), hoy.getMonth() - i, 1);
+                const optVal = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+                const optText = d.toLocaleString('es-ES', { month: 'long', year: 'numeric' });
+                filtroMes.innerHTML += `<option value="${optVal}">${optText}</option>`;
+            }
+
+            // Ocultar campos de hora si se elige licencia
+            document.getElementById('tipo-registro').addEventListener('change', (e) => {
+                const wrapper = document.getElementById('wrapper-horas-manual');
+                if(e.target.value !== 'trabajo') {
+                    wrapper.style.display = 'none';
+                } else {
+                    wrapper.style.display = 'flex';
+                }
+            });
+
+            render();
+        }
+
+        // Cálculos de tiempo auxiliar
+        function parseTimeToMinutes(t) {
+            if(!t) return 0;
+            const [h, m] = t.split(':').map(Number);
+            return (h * 60) + m;
+        }
+
+        function formatMinutesToHoursAndMinutes(minutosTotales) {
+            const absoluto = Math.abs(minutosTotales);
+            const h = Math.floor(absoluto / 60);
+            const m = absoluto % 60;
+            const signo = minutosTotales < 0 ? '-' : '';
+            return `${signo}${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+        }
+
+        function getSemanaISO(fechaStr) {
+            const d = new Date(fechaStr + 'T00:00:00');
+            d.setHours(0,0,0,0);
+            d.setDate(d.getDate() + 4 - (d.getDay() || 7));
+            const anioInicio = new Date(d.getFullYear(),0,1);
+            return Math.ceil((((d - anioInicio) / 86400000) + 1) / 7);
+        }
+
+        // Validaciones avanzadas de licencias
+        function validarLicenciaMesYAnio(fechaStr, tipo) {
+            const [anio, mes] = fechaStr.split('-');
+            let imprevistosMes = 0;
+            let imprevistosAnio = 0;
+            let vacacionesAnio = 0;
+
+            Object.keys(estado.fichajes).forEach(f => {
+                if(estado.fichajes[f].tipo === 'Imprevisto') {
+                    if(f.startsWith(`${anio}-${mes}`)) imprevistosMes++;
+                    if(f.startsWith(anio)) imprevistosAnio++;
+                }
+                if(estado.fichajes[f].tipo === 'Vacaciones' && f.startsWith(anio)) {
+                    vacacionesAnio++;
+                }
+            });
+
+            if(tipo === 'Imprevisto') {
+                if(imprevistosMes >= 1) {
+                    alert('⚠️ Error: Ya utilizaste el límite estricto de 1 Imprevisto para este mes.');
+                    return false;
+                }
+                if(imprevistosAnio >= estado.topeImprevistosAnual) {
+                    alert('⚠️ Error: Cupo anual de Imprevistos agotado.');
+                    return false;
+                }
+            }
+            if(tipo === 'Vacaciones' && vacacionesAnio >= estado.pozoVacacionesInicial) {
+                alert('⚠️ Error: No te quedan días de vacaciones disponibles en tu pozo.');
+                return false;
+            }
+            return true;
+        }
+
+        // Renderizado Dinámico General
+        function render() {
+            const mesSeleccionado = document.getElementById('filtro-mes').value; // Formato YYYY-MM
+            const tabla = document.getElementById('tabla-historial');
+            tabla.innerHTML = '';
+
+            const hoyStr = new Date().toISOString().split('T')[0];
+            const mesActualStr = hoyStr.substring(0,7);
+            
+            let minutosTrabajadosHoy = 0, habitualesHoy = 0;
+            let minutosTrabajadosSemana = 0, habitualesSemana = 0;
+            let minutosTrabajadosMes = 0, habitualesMes = 0;
+
+            let imprevistosUsadosAnio = 0;
+            let vacacionesUsadasAnio = 0;
+            const anioFiltro = mesSeleccionado.split('-')[0];
+
+            // Contadores anuales para licencias
+            Object.keys(estado.fichajes).forEach(f => {
+                if(f.startsWith(anioFiltro)) {
+                    if(estado.fichajes[f].tipo === 'Imprevisto') imprevistosUsadosAnio++;
+                    if(estado.fichajes[f].tipo === 'Vacaciones') vacacionesUsadasAnio++;
+                }
+            });
+
+            document.getElementById('disp-imprevistos').innerText = Math.max(0, estado.topeImprevistosAnual - imprevistosUsadosAnio);
+            document.getElementById('disp-vacaciones').innerText = Math.max(0, estado.pozoVacacionesInicial - vacacionesUsadasAnio);
+
+            const hoyFechaObj = new Date();
+            const semanaActualNumero = getSemanaISO(hoyStr);
+
+            // Ordenar fechas descendente para el historial
+            const fechasOrdenadas = Object.keys(estado.fichajes).sort((a,b) => b.localeCompare(a));
+
+            fechasOrdenadas.forEach(fecha => {
+                const reg = estado.fichajes[fecha];
+                const dObj = new Date(fecha + 'T00:00:00');
+                const diaSemanaIndex = dObj.getDay();
+                const habitualDelDia = estado.horariosHabituales[diaSemanaIndex];
+
+                let efectivoMinutos = 0;
+                let displayEntrada = '--:--';
+                let displaySalida = '--:--';
+                let filaClase = '';
+
+                if(reg.tipo === 'trabajo') {
+                    displayEntrada = reg.entrada || '--:--';
+                    displaySalida = reg.salida || '--:--';
+                    if(reg.entrada && reg.salida) {
+                        efectivoMinutos = parseTimeToMinutes(reg.salida) - parseTimeToMinutes(reg.entrada);
+                    }
+                } else {
+                    // Es licencia: Suma el horario habitual completo de ese día
+                    efectivoMinutos = habitualDelDia;
+                    displayEntrada = 'LICENCIA';
+                    displaySalida = reg.tipo;
+                    filaClase = 'row-licencia';
+                }
+
+                // Acumuladores basados en periodos de tiempo reales
+                if(fecha === hoyStr) {
+                    minutosTrabajadosHoy += efectivoMinutos;
+                    habitualesHoy += habitualDelDia;
+                }
+                if(getSemanaISO(fecha) === semanaActualNumero && fecha.startsWith(hoyStr.substring(0,4))) {
+                    minutosTrabajadosSemana += efectivoMinutos;
+                    habitualesSemana += habitualDelDia;
+                }
+                if(fecha.startsWith(mesSeleccionado)) {
+                    minutosTrabajadosMes += efectivoMinutos;
+                    habitualesMes += habitualDelDia;
+                }
+
+                // Insertar fila en el historial solo si corresponde al mes filtrado en vista
+                if(fecha.startsWith(mesSeleccionado)) {
+                    tabla.innerHTML += `
+                        <tr class="${filaClase}">
+                            <td><b>${fecha}</b></td>
+                            <td>${reg.tipo === 'trabajo' ? '💻 Jornada' : '🏝️ ' + reg.tipo}</td>
+                            <td>${displayEntrada}</td>
+                            <td>${displaySalida}</td>
+                            <td>${formatMinutesToHoursAndMinutes(efectivoMinutos)}</td>
+                            <td>${formatMinutesToHoursAndMinutes(habitualDelDia)}</td>
+                            <td><button class="btn btn-danger btn-sm" onclick="eliminarRegistro('${fecha}')">🗑️</button></td>
+                        </tr>
+                    `;
+                }
+            });
+
+            // Render Métricas UI
+            document.getElementById('horas-hoy').innerText = formatMinutesToHoursAndMinutes(minutosTrabajadosHoy);
+            document.getElementById('horas-semana').innerText = formatMinutesToHoursAndMinutes(minutosTrabajadosSemana);
+            document.getElementById('horas-mes').innerText = formatMinutesToHoursAndMinutes(minutosTrabajadosMes);
+
+            // Ajustar visualización de Balances (Inyección de clases y variaciones + bolsa de horas)
+            actualizarBadgeBalance('diff-hoy', minutosTrabajadosHoy - habitualesHoy);
+            actualizarBadgeBalance('diff-semana', minutosTrabajadosSemana - habitualesSemana);
+            
+            // Al balance mensual le sumamos el histórico de la bolsa acumulada manual
+            const balanceMesFinal = (minutosTrabajadosMes - habitualesMes) + estado.bolsaMinutos;
+            actualizarBadgeBalance('diff-mes', balanceMesFinal);
+        }
+
+        function actualizarBadgeBalance(id, diffMinutos) {
+            const el = document.getElementById(id);
+            el.innerText = formatMinutesToHoursAndMinutes(diffMinutos);
+            el.className = 'badge'; // limpiar
+            if(diffMinutos > 0) el.classList.add('badge-positive');
+            else if(diffMinutos < 0) el.classList.add('badge-negative');
+            else el.classList.add('badge-neutral');
+        }
+
+        // --- ACCIONES Y EVENTOS ---
+
+        // Fichajes Express un solo click
+        document.getElementById('btn-entrada').addEventListener('click', () => {
+            const hoyStr = new Date().toISOString().split('T')[0];
+            const ahoraStr = new Date().toTimeString().substring(0,5);
+            
+            if(!estado.fichajes[hoyStr]) estado.fichajes[hoyStr] = { tipo: 'trabajo', entrada: '', salida: '' };
+            if(estado.fichajes[hoyStr].tipo !== 'trabajo') return alert('Ya existe una licencia para hoy.');
+            
+            estado.fichajes[hoyStr].entrada = ahoraStr;
+            document.getElementById('fichaje-status').innerText = `Entrada registrada a las ${ahoraStr}`;
+            guardarEstado();
+        });
+
+        document.getElementById('btn-salida').addEventListener('click', () => {
+            const hoyStr = new Date().toISOString().split('T')[0];
+            const ahoraStr = new Date().toTimeString().substring(0,5);
+            
+            if(!estado.fichajes[hoyStr] || estado.fichajes[hoyStr].tipo !== 'trabajo') {
+                return alert('Primero debés marcar una entrada para el día de hoy.');
+            }
+            
+            estado.fichajes[hoyStr].salida = ahoraStr;
+            document.getElementById('fichaje-status').innerText = `Salida registrada a las ${ahoraStr}`;
+            guardarEstado();
+        });
+
+        // Carga y corrección Manual
+        document.getElementById('form-manual').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const fecha = document.getElementById('manual-fecha').value;
+            const tipo = document.getElementById('tipo-registro').value;
+            const entrada = document.getElementById('manual-entrada').value;
+            const salida = document.getElementById('manual-salida').value;
+
+            if(!fecha) return;
+
+            if(tipo !== 'trabajo') {
+                if(!validarLicenciaMesYAnio(fecha, tipo)) return;
+                estado.fichajes[fecha] = { tipo: tipo };
+            } else {
+                if(!entrada || !salida) return alert('Por favor ingrese horario de entrada y salida.');
+                estado.fichajes[fecha] = { tipo: 'trabajo', entrada: entrada, salida: salida };
+            }
+            
+            guardarEstado();
+            document.getElementById('form-manual').reset();
+            document.getElementById('wrapper-horas-manual').style.display = 'flex';
+        });
+
+        // Configuración de Horas habituales por día
+        document.getElementById('btn-guardar-config').addEventListener('click', () => {
+            const inputs = document.querySelectorAll('#days-config-container input');
+            inputs.forEach(input => {
+                const idx = parseInt(input.dataset.index);
+                estado.horariosHabituales[idx] = parseInt(input.value) * 60; 
+            });
+            guardarEstado();
+            alert('Configuración semanal de horas habituales guardada correctamente.');
+        });
+
+        // Guardar Bolsa e Histórico de Horas manual
+        document.getElementById('btn-guardar-bolsa').addEventListener('click', () => {
+            estado.bolsaMinutos = parseInt(document.getElementById('bolsa-horas').value) || 0;
+            guardarEstado();
+        });
+
+        // Guardar Topes de Licencias anuales
+        document.getElementById('btn-guardar-topes').addEventListener('click', () => {
+            estado.topeImprevistosAnual = parseInt(document.getElementById('tope-imprevistos').value) || 0;
+            estado.pozoVacacionesInicial = parseInt(document.getElementById('pozo-vacaciones').value) || 0;
+            guardarEstado();
+            alert('Topes anuales de licencias actualizados.');
+        });
+
+        // Filtro de meses
+        document.getElementById('filtro-mes').addEventListener('change', render);
+
+        // Eliminar registros del historial
+        window.eliminarRegistro = function(fecha) {
+            if(confirm(`¿Estás seguro de eliminar el registro del día ${fecha}?`)) {
+                delete estado.fichajes[fecha];
+                guardarEstado();
+            }
+        };
+
+        // Exportador a CSV legible en Excel
+        document.getElementById('btn-exportar').addEventListener('click', () => {
+            let csvContent = "data:text/csv;charset=utf-8,Fecha,Tipo de Registro,Hora Entrada,Hora Salida,Minutos Efectivos\n";
+            Object.keys(estado.fichajes).sort().forEach(fecha => {
+                const r = estado.fichajes[fecha];
+                const ent = r.entrada || '';
+                const sal = r.salida || '';
+                let min = 0;
+                if(r.tipo === 'trabajo' && r.entrada && r.salida) {
+                    min = parseTimeToMinutes(r.salida) - parseTimeToMinutes(r.entrada);
+                } else {
+                    const dObj = new Date(fecha + 'T00:00:00');
+                    min = estado.horariosHabituales[dObj.getDay()];
+                }
+                csvContent += `${fecha},${r.tipo},${ent},${sal},${min}\n`;
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `reporte_horarios_${new Date().toISOString().substring(0,10)}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        });
+
+        // Inicializar App al cargar
+        window.onload = init;
+    </script>
+</body>
+</html>

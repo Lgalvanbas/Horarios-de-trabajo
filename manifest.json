@@ -1,0 +1,16 @@
+{
+  "name": "Control de Horarios y Licencias",
+  "short_name": "HorariosApp",
+  "start_url": "index.html",
+  "display": "standalone",
+  "background_color": "#f8fafc",
+  "theme-color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "flaticon.com",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
